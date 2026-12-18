@@ -96,3 +96,112 @@ display(by_store.groupBy(spark_partition_id().alias("partition")).count())
 
 # COMMAND ----------
 
+
+
+# COMMAND ----------
+
+from pyspark.sql import functions as F
+
+# Read the source files
+orders = spark.read.csv(
+    "/Volumes/workspace/default/raw/orders.csv",
+    header=True,
+    inferSchema=True
+)
+
+stores = spark.read.csv(
+    "/Volumes/workspace/default/raw/stores.csv",
+    header=True,
+    inferSchema=True
+)
+
+# Calculate delivered revenue by city and sort it
+by_city_sorted = (
+    orders
+    .filter(F.col("order_status") == "DELIVERED")
+    .join(stores, on="store_id")
+    .groupBy("city")
+    .agg(F.sum("order_amount").alias("revenue"))
+    .orderBy(F.desc("revenue"))
+)
+
+# Display the physical execution plan
+by_city_sorted.explain("formatted")
+
+# COMMAND ----------
+
+from pyspark.sql import functions as F
+
+path = "/Volumes/workspace/default/raw/order_items.csv"
+
+# 1. Read with the default partition size
+items_default = spark.read.csv(
+    path,
+    header=True,
+    inferSchema=True
+)
+
+print("DEFAULT PARTITION SIZE")
+display(
+    items_default
+    .select(F.spark_partition_id().alias("partition"))
+    .groupBy("partition")
+    .count()
+    .orderBy("partition")
+)
+
+# 2. Change maximum input partition size to 256 KB
+spark.conf.set(
+    "spark.sql.files.maxPartitionBytes",
+    "262144"
+)
+
+items_256kb = spark.read.csv(
+    path,
+    header=True,
+    inferSchema=True
+)
+
+print("PARTITION SIZE: 256 KB")
+display(
+    items_256kb
+    .select(F.spark_partition_id().alias("partition"))
+    .groupBy("partition")
+    .count()
+    .orderBy("partition")
+)
+
+# 3. Restore default: 128 MB
+spark.conf.set(
+    "spark.sql.files.maxPartitionBytes",
+    "134217728"
+)
+
+# COMMAND ----------
+
+from pyspark.sql import functions as F
+
+items = spark.table(
+    "workspace.default.order_items_bronze"
+)
+
+products = spark.table(
+    "workspace.default.products_bronze"
+)
+
+category_revenue = (
+    items
+    .join(products, on="product_id")
+    .groupBy("category")
+    .agg(
+        F.sum(
+            F.col("quantity") * F.col("unit_price")
+        ).alias("revenue")
+    )
+    .orderBy(F.desc("revenue"))
+)
+
+display(category_revenue)
+
+# COMMAND ----------
+
